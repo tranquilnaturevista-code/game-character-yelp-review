@@ -30,11 +30,14 @@ Rivals considered and dropped:
   carp - clean structure, softer punchline than the horse.
 
 The program validates the line against the gate before writing:
-UTF-8 text, 1-199 characters, a single line, not only whitespace.
+UTF-8 text, 1-199 characters, a single line, not only whitespace,
+and free of control, invisible-format, and line-separator
+characters that could smuggle a second line past the check.
 """
 
 import os
 import sys
+import unicodedata
 
 ENTRY = (
     "★★☆☆☆ He whistles, I gallop across the kingdom, he rides "
@@ -62,8 +65,23 @@ def gate_problems(text):
         problems.append("entry must be a single line")
     if "  " in text:
         problems.append("entry must not contain double spaces")
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
-        problems.append("entry contains control characters")
+    # Reject more than ASCII controls: Unicode line/paragraph
+    # separators (U+2028/U+2029/U+0085) would break the one-line
+    # promise without containing "\n", and format characters
+    # (zero-width spaces, bidi overrides, a stray BOM) would be
+    # invisible in the review while still counting toward the
+    # gate. Lone surrogates cannot be encoded as UTF-8 at all,
+    # so catch them here instead of crashing at write time.
+    for ch in text:
+        category = unicodedata.category(ch)
+        if category in ("Cc", "Cf", "Zl", "Zp") or ch == "\ufeff":
+            problems.append(
+                "entry contains control or invisible characters"
+            )
+            break
+        if 0xD800 <= ord(ch) <= 0xDFFF:
+            problems.append("entry contains unpaired surrogates")
+            break
     # A Yelp review needs its star rating up front: exactly five
     # star glyphs (filled or empty), then a space, with at least
     # one filled star so the verdict reads at a glance.
